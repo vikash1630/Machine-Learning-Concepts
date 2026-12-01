@@ -1,0 +1,466 @@
+==============================================================
+BOOSTING & ADABOOST: CLEAN NOTES
+==============================================================
+Simplified and de-duplicated. Every concept is explained once.
+
+
+==============================================================
+1. WHAT IS BOOSTING?
+==============================================================
+
+Boosting is an ensemble technique that trains many weak learners
+one after another and combines them into one strong learner.
+
+- Weak learner   : a model only slightly better than random guessing.
+- Strong learner : a model with much better predictive performance.
+
+Core idea: each new model tries to fix the mistakes of the previous
+models.
+
+General steps:
+  1. Train the first weak learner.
+  2. Find the samples it got wrong.
+  3. Give those difficult samples more importance (or fit the
+     remaining errors, depending on the algorithm).
+  4. Train the next learner.
+  5. Repeat, then combine all learners' predictions.
+
+Main types:
+  - AdaBoost          : changes SAMPLE WEIGHTS to focus on
+                        misclassified samples.
+  - Gradient Boosting : each new model fits the ERRORS (negative
+                        gradients / residuals) of the ensemble.
+  - XGBoost           : optimized, regularized version of Gradient
+                        Boosting.
+
+Note: not every boosting algorithm re-weights samples. Only AdaBoost
+does it directly.
+
+
+==============================================================
+2. BAGGING vs BOOSTING
+==============================================================
+
+Point        | Bagging                       | Boosting
+-------------|-------------------------------|--------------------------------
+Training     | Parallel, independent models  | Sequential, each depends on
+             |                               | the previous one
+Sampling     | Bootstrap samples (with       | Usually all samples, with
+             | replacement)                  | changing weights or residuals
+Combining    | Majority vote (classification)| Weighted combination
+             | or average (regression)       |
+Main goal    | Reduces VARIANCE              | Mainly reduces BIAS, can reduce
+             |                               | variance too
+Overfitting  | More resistant                | Can overfit with too many
+             |                               | learners or noisy data
+Speed        | Can train in parallel         | Slower (sequential)
+Examples     | Random Forest                 | AdaBoost, Gradient Boosting,
+             |                               | XGBoost
+
+Quick memory aid:
+  - Bagging  = bootstrap sampling + independent models + aggregation.
+  - Boosting = sequential models + error correction.
+
+Pros and cons:
+  - Bagging : reduces variance, parallelizable, stable. But it does
+              not target previous errors and is less effective at
+              reducing bias.
+  - Boosting: builds strong models from weak ones, focuses on hard
+              samples, often more accurate. But it is sensitive to
+              noise and outliers (especially AdaBoost), harder to
+              parallelize, and can overfit if poorly tuned.
+
+
+==============================================================
+3. ADABOOST: INTUITION
+==============================================================
+
+AdaBoost (Adaptive Boosting) combines weak learners sequentially
+into a strong classifier. It is "adaptive" because sample weights
+change after every round.
+
+Decision Stump: the usual weak learner. A decision tree with just
+ONE split (one feature, one threshold).
+
+    Age <= 30  -> No
+    Age > 30   -> Yes
+
+Geometric intuition:
+  - One stump makes a simple, axis-aligned boundary and misclassifies
+    some samples.
+  - Each new stump pays more attention to high-weight samples, so its
+    boundary differs.
+  - Combining many stumps gives a more complex boundary.
+
+Key facts:
+  - Every stump trains on ALL samples, not only the misclassified
+    ones. Only the weights differ.
+  - A new stump can fix old mistakes but may also create new ones.
+  - Previous stumps are never removed. Training simply runs for a
+    fixed number of estimators, so there is no infinite loop.
+    AdaBoost does not guarantee perfect classification after each
+    round.
+
+
+==============================================================
+4. ADABOOST: ALGORITHM
+==============================================================
+
+Two kinds of weights (do not mix them up):
+  - Sample weight : importance of a training sample. Misclassified
+                    samples get higher weight.
+  - Alpha         : importance (voting power) of a weak learner.
+                    Fixed for that learner across all samples.
+
+Steps:
+
+  1. Initialize sample weights:  w(i) = 1/N
+     (all equal, total = 1)
+
+  2. Train a stump using the weighted data.
+
+  3. Weighted error: add up the weights of the wrongly classified
+     samples.
+
+         Error = SUM of w(i) * I( y(i) != h(x(i)) )
+
+     This is NOT just the count of mistakes.
+
+  4. Learner importance (alpha):
+
+         alpha = 1/2 * ln( (1 - Error) / Error )
+
+  5. Update sample weights:
+
+         w_new(i) = w_old(i) * exp( -alpha * y(i) * h(x(i)) )
+
+     where y and h(x) are +1 or -1.
+
+       - Correct prediction (y*h = +1):
+             w_new = w_old * exp(-alpha)    -> weight goes DOWN
+       - Wrong prediction (y*h = -1):
+             w_new = w_old * exp(+alpha)    -> weight goes UP
+
+  6. Normalize: divide each weight by the sum of all weights so they
+     total 1.
+
+  7. Repeat steps 2 to 6 for the chosen number of learners.
+
+Meaning of alpha:
+
+  Error        | Alpha                 | Meaning
+  -------------|-----------------------|-------------------------------
+  below 0.5    | positive              | Useful learner. Lower error
+               |                       | = more voting power
+  exactly 0.5  | 0                     | No contribution (random guess)
+  above 0.5    | negative              | Worse than random
+  0            | infinite (in theory)  | Perfect learner
+
+A useful binary weak learner should have weighted error below 0.5.
+
+Why this alpha formula?
+AdaBoost picks alpha to minimize the total unnormalized weight:
+
+    Z(alpha) = (1 - Error) * exp(-alpha) + Error * exp(alpha)
+
+Setting the derivative to zero gives:
+
+    exp(2 * alpha) = (1 - Error) / Error
+
+which leads to the alpha formula above. With this alpha, correct
+samples hold 50% of the normalized weight and wrong samples hold the
+other 50%.
+
+
+==============================================================
+5. WORKED EXAMPLE (5 SAMPLES)
+==============================================================
+
+Samples: A = +1, B = +1, C = -1, D = -1, E = +1
+
+--- Iteration 1 ---
+  - Initial weights: 0.2 each.
+  - Stump 1 is wrong on C and E.
+  - Error = 0.2 + 0.2 = 0.4
+  - alpha = 1/2 * ln(0.6 / 0.4) = 0.2027
+  - Update:
+        correct samples: 0.2 * exp(-0.2027) = 0.1633
+        wrong samples  : 0.2 * exp(+0.2027) = 0.2449
+  - After normalizing:
+
+        Sample | A      | B      | C      | D      | E
+        Weight | 0.1667 | 0.1667 | 0.2500 | 0.1667 | 0.2500
+
+  Misclassified samples (C, E) now matter more.
+
+--- Iteration 2 ---
+  - Stump 2 is wrong on A and D.
+  - Error = 0.1667 + 0.1667 = 0.3333
+  - alpha = 1/2 * ln(0.6667 / 0.3333) = 0.3466
+    (higher than Stump 1, so more voting power)
+  - New normalized weights:
+
+        Sample | A      | B      | C      | D      | E
+        Weight | 0.2500 | 0.1250 | 0.1875 | 0.2500 | 0.1875
+
+  A and D now get more importance.
+
+
+==============================================================
+6. FINAL PREDICTION
+==============================================================
+
+    H(x) = sign( SUM over t of alpha(t) * h(t)(x) )
+
+  - H(x)      : final prediction
+  - alpha(t)  : importance of learner t
+  - h(t)(x)   : prediction of learner t
+
+The prediction uses weighted voting of ALL learners, not just the
+latest stump.
+
+Example: Stump 1 (alpha = 0.8) predicts +1 and Stump 2 (alpha = 0.4)
+predicts -1.
+
+    Weighted sum = (0.8 * 1) + (0.4 * -1) = 0.4
+    Final prediction = +1
+
+
+==============================================================
+7. ADABOOST FROM SCRATCH (PYTHON)
+==============================================================
+
+Supports BINARY classification with labels -1 and +1. Educational
+only; scikit-learn is the optimized choice for real use.
+
+--- Decision Stump ---
+Searches every feature, threshold and polarity, and keeps the one
+with the lowest weighted error.
+
+import numpy as np
+
+class DecisionStump:
+
+    def fit(self, X, y, weights):
+        self.error = float('inf')
+
+        for j in range(X.shape[1]):
+            for threshold in np.unique(X[:, j]):
+                for polarity in [1, -1]:
+
+                    pred = np.where(X[:, j] <= threshold, -1, 1)
+                    pred *= polarity
+
+                    error = np.sum(weights[pred != y])
+
+                    if error < self.error:
+                        self.error = error
+                        self.feature = j
+                        self.threshold = threshold
+                        self.polarity = polarity
+        return self
+
+    def predict(self, X):
+        pred = np.where(X[:, self.feature] <= self.threshold, -1, 1)
+        return self.polarity * pred
+
+
+--- AdaBoost Classifier ---
+
+class AdaBoostScratch:
+
+    def __init__(self, n_estimators=10):
+        self.n_estimators = n_estimators
+
+    def fit(self, X, y):
+        n = len(y)
+        weights = np.ones(n) / n          # equal sample weights
+
+        self.models = []
+        self.alphas = []
+
+        for _ in range(self.n_estimators):
+
+            stump = DecisionStump()
+            stump.fit(X, y, weights)
+            pred = stump.predict(X)
+
+            error = np.sum(weights[pred != y])      # weighted error
+
+            if error >= 0.5:                        # not better than random
+                break
+
+            alpha = 0.5 * np.log((1 - error) / max(error, 1e-10))
+
+            self.models.append(stump)
+            self.alphas.append(alpha)
+
+            if error <= 1e-10:                      # perfect classification
+                break
+
+            weights *= np.exp(-alpha * y * pred)    # update weights
+            weights /= np.sum(weights)              # normalize
+
+        if not self.models:
+            raise ValueError("No useful weak learner found.")
+        return self
+
+    def predict(self, X):
+        scores = np.zeros(X.shape[0])
+        for alpha, model in zip(self.alphas, self.models):
+            scores += alpha * model.predict(X)    # weighted voting
+        return np.where(scores >= 0, 1, -1)
+
+
+--- Running the model ---
+
+from sklearn.datasets import make_classification
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import accuracy_score
+
+X, y = make_classification(
+    n_samples=500, n_features=5,
+    n_informative=3, n_redundant=1,
+    random_state=42
+)
+
+y = np.where(y == 1, 1, -1)   # labels must be -1 and +1
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42, stratify=y
+)
+
+model = AdaBoostScratch(n_estimators=20)
+model.fit(X_train, y_train)
+
+print(accuracy_score(y_test, model.predict(X_test)))
+
+
+Mapping code to theory:
+  - DecisionStump : finds the best weighted split.
+  - error         : weighted error using sample weights.
+  - alpha         : learner importance.
+  - weights *= .. : weight update.  weights /= .. : normalization.
+  - predict       : weighted voting of all learners.
+
+
+==============================================================
+8. HYPERPARAMETERS (SCIKIT-LEARN)
+==============================================================
+
+n_estimators
+  Default: 50
+  Number of weak learners. More = more complex model and slower
+  training; too many can overfit.
+
+learning_rate
+  Default: 1.0
+  How much each learner contributes. Lower = smaller contribution.
+
+estimator
+  Default: DecisionTreeClassifier(max_depth=1)
+  The weak learner. max_depth=1 gives a stump; deeper = more complex.
+
+random_state
+  Default: None
+  Gives reproducible results.
+
+Important notes:
+  - Older code (e.g. CampusX) uses base_estimator. Current
+    scikit-learn uses estimator (renamed in version 1.2).
+  - learning_rate and n_estimators trade off: a lower learning rate
+    generally needs more estimators, so TUNE THEM TOGETHER.
+  - Decision trees do not need feature scaling.
+
+
+==============================================================
+9. GRIDSEARCHCV
+==============================================================
+
+GridSearchCV tests every combination of the hyperparameters you
+list, using cross-validation, and picks the best one.
+
+Steps:
+  1. Define the estimator.
+  2. Define the parameter grid.
+  3. Create GridSearchCV.
+  4. Fit on training data.
+  5. Read the best parameters and score.
+  6. Evaluate the best model on the test set.
+
+from sklearn.ensemble import AdaBoostClassifier
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.model_selection import GridSearchCV, train_test_split
+from sklearn.datasets import load_breast_cancer
+
+X, y = load_breast_cancer(return_X_y=True)
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42, stratify=y
+)
+
+tree = DecisionTreeClassifier(random_state=42)
+ada = AdaBoostClassifier(estimator=tree, random_state=42)
+
+param_grid = {
+    'n_estimators': [50, 100, 200],
+    'learning_rate': [0.01, 0.1, 1.0],
+    'estimator__max_depth': [1, 2, 3]
+}
+
+grid = GridSearchCV(
+    estimator=ada, param_grid=param_grid,
+    cv=5, scoring='accuracy', n_jobs=-1
+)
+
+grid.fit(X_train, y_train)
+
+print("Best Parameters:", grid.best_params_)
+print("Best CV Score:", grid.best_score_)
+
+best_model = grid.best_estimator_
+print("Test Accuracy:", best_model.score(X_test, y_test))
+
+
+Key points:
+  - Combinations: 3 x 3 x 3 = 27. With cv=5, total fits
+    = 27 x 5 = 135.
+  - best_params_    : best combination.
+    best_score_     : best average CV score.
+    best_estimator_ : best fitted model.
+  - estimator__max_depth : the double underscore reaches a parameter
+    inside the base estimator.
+  - Choose hyperparameters with cross-validation, then check the
+    final model on unseen test data.
+
+
+==============================================================
+10. LIMITATIONS OF ADABOOST
+==============================================================
+
+  - Sensitive to noisy data and outliers: a noisy sample that keeps
+    getting misclassified keeps gaining weight and can distort the
+    model.
+  - Sequential training, so it cannot be fully parallelized.
+  - Can overfit with too many estimators or poor tuning.
+
+Advantages: turns weak learners into a strong classifier, focuses on
+hard samples, and is simple and effective for many classification
+problems.
+
+
+==============================================================
+11. QUICK REVISION
+==============================================================
+
+  - Bagging  : independent models + aggregation, reduces variance.
+  - Boosting : sequential models + error correction, mainly reduces
+               bias.
+  - AdaBoost : sequential learning + adaptive sample weights.
+  - Sample weight : importance of a sample. Wrong prediction raises
+                    it, correct prediction lowers it.
+  - Alpha    : importance of a stump, based on its weighted error.
+  - Normalization : keeps sample weights summing to 1.
+  - Final prediction : weighted majority vote of all stumps.
+  - Tuning   : n_estimators, learning_rate (together), estimator /
+               max_depth, with GridSearchCV.
