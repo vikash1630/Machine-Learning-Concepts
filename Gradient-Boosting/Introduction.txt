@@ -1,0 +1,192 @@
+// **********          Gradient Boosting          ***********
+
+Definition:
+-> An ensemble algorithm that builds weak learners (usually Decision
+   Trees) sequentially, where each new learner learns the negative
+   gradients of the existing model to gradually minimize its loss.
+
+Core Idea:
+-> Make initial predictions.
+-> Calculate remaining errors (negative gradients).
+-> Train a new tree to learn those errors.
+-> Add its predictions to the existing model using a learning rate.
+-> Repeat to improve the ensemble.
+
+
+// **********            How It Works          ***********
+
+1. Initialize Model:
+   -> Start with an initial prediction.
+
+2. Calculate Negative Gradients:
+   -> Measure how the current model needs to improve.
+
+3. Train a New Tree:
+   -> Input = Original features.
+   -> Target = Negative gradients (pseudo-residuals).
+
+4. Update Predictions:
+   -> Add the new tree's contribution using the learning rate.
+
+5. Repeat:
+   -> Recalculate negative gradients and train the next tree.
+
+
+// **********       Gradient Boosting Regression       ***********
+
+Initial Prediction:
+-> For squared-error regression, initial prediction = Mean of target.
+
+Example:
+Y = [10, 20, 30, 40]
+
+F0 = Mean(Y) = 25
+
+1. Calculate Initial Residuals:
+
+   Residual = Actual - Predicted
+
+   Y:          [10, 20, 30, 40]
+   Prediction: [25, 25, 25, 25]
+   Residual:   [-15, -5, +5, +15]
+
+2. Train Regression Tree:
+   -> Train using original features and residuals as targets.
+   -> Each leaf predicts the mean residual of its samples
+      for squared-error loss.
+
+3. Update Predictions:
+
+   F(m)(x) = F(m-1)(x) + learning_rate * h(m)(x)
+
+   Previous prediction = 25
+   Tree prediction = -10
+   Learning rate = 0.1
+
+   New prediction = 25 + 0.1 * (-10) = 24
+
+   New predictions:
+   [24, 24, 26, 26]
+
+4. Calculate New Residuals:
+
+   [10-24, 20-24, 30-26, 40-26]
+
+   [-14, -4, +4, +14]
+
+-> Repeat using the updated residuals.
+
+
+// **********            Mathematical Intuition          ***********
+
+For Squared Error Loss:
+
+Loss = 1/2 * (y - F(x))²
+
+Gradient:
+dL/dF(x) = F(x) - y
+
+Negative Gradient:
+-dL/dF(x) = y - F(x)
+
+Therefore:
+-> Negative Gradient = Residual for squared-error loss.
+-> For other loss functions, negative gradients are called
+   pseudo-residuals.
+
+General Rule:
+-> Gradient Boosting fits the negative gradients of the chosen
+   loss function.
+
+
+// **********       Gradient Boosting Classification       ***********
+
+1. Initial Prediction:
+   -> For binary classification, starts with an initial raw
+      prediction (log-odds).
+
+2. Calculate Pseudo-Residuals:
+   -> Calculate negative gradients of classification loss.
+
+3. Train Decision Tree:
+   -> Input = Original features.
+   -> Target = Pseudo-residuals.
+
+4. Update Predictions:
+   -> Add the tree's contribution using the learning rate.
+
+5. Repeat:
+   -> Recalculate pseudo-residuals and train the next tree.
+
+Probability Conversion (Binary Classification):
+-> Sigmoid converts raw scores into probabilities.
+
+   P(y=1) = 1 / (1 + e^(-F(x)))
+
+-> Probability >= 0.5 -> Class 1
+-> Probability < 0.5  -> Class 0
+
+Geometric Intuition:
+-> Each tree divides feature space into regions.
+-> Every new tree adjusts predictions in those regions.
+-> Combined trees create complex decision boundaries.
+
+
+// **********            Python Implementation          ***********
+
+from sklearn.ensemble import GradientBoostingClassifier
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import accuracy_score
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42
+)
+
+model = GradientBoostingClassifier(
+    n_estimators=100,
+    learning_rate=0.1,
+    max_depth=3,
+    random_state=42
+)
+
+model.fit(X_train, y_train)
+pred = model.predict(X_test)
+
+print(accuracy_score(y_test, pred))
+
+
+// **********            AdaBoost vs Gradient Boosting          ***********
+
+AdaBoost:
+-> Updates sample weights based on classification errors.
+-> Uses learner importance (Alpha).
+-> Focuses on difficult samples through sample reweighting.
+
+Gradient Boosting:
+-> Fits negative gradients of the loss function.
+-> Uses learning rate and tree contributions.
+-> Focuses on reducing the existing model's loss.
+
+
+// **********            Important Concepts          ***********
+
+-> Trees are trained sequentially.
+-> Usually uses shallow Decision Trees as weak learners.
+-> New trees improve the existing ensemble.
+-> Trees generally learn residuals/pseudo-residuals, not original targets.
+-> Learning rate controls each tree's contribution.
+-> Lower learning rate generally requires more estimators.
+-> Leaf values determine prediction updates for their regions.
+-> Excessive tree depth or too many estimators can cause overfitting.
+-> Supports both regression and classification.
+
+
+// **********                Remember                 ***********
+
+-> Gradient Boosting = Sequential Learning + Gradient-Based Error Correction.
+-> Initial prediction for squared-error regression = Target mean.
+-> Residual = Actual - Predicted.
+-> Negative Gradient = Residual for squared-error loss.
+-> Classification uses pseudo-residuals, not ordinary residuals.
+-> Final Model = Initial Prediction + Contributions of All Trees.
+-> Sigmoid converts binary classification scores into probabilities.
